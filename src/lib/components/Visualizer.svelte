@@ -9,6 +9,7 @@
 	} from '$lib/algorithm';
 	import { untrack } from 'svelte';
 	import BenchmarkChart from './BenchmarkChart.svelte';
+	import { browser } from '$app/environment';
 
 	type Props = {
 		mode: Mode;
@@ -27,20 +28,39 @@
 	let started = $state(false);
 	let finished = $state(false);
 
-	// Visualization Variables
+	// --- Settings Variables ---
 	let numberOfElements = $state(100); // number of elements to sort
 	let tps = $state(200); // ticks per second
 	let tickLength = $derived(1000 / tps);
+	let hasSound = $state(true);
+	let minSoundFreq = $state(200);
+	let maxSoundFreq = $state(1000);
+
+	// --- LocalStorage Logic ---
+	const SETTINGS_KEY = 'sorting-visualizer-settings';
+
+	// Load settings from localStorage when the component mounts on the client
+	if (browser) {
+		const savedSettingsRaw = localStorage.getItem(SETTINGS_KEY);
+		if (savedSettingsRaw) {
+			try {
+				const savedSettings = JSON.parse(savedSettingsRaw);
+				if (savedSettings.numberOfElements) numberOfElements = savedSettings.numberOfElements;
+				if (savedSettings.tps) tps = savedSettings.tps;
+				if (savedSettings.hasSound) hasSound = savedSettings.hasSound;
+				if (savedSettings.minSoundFreq) minSoundFreq = savedSettings.minSoundFreq;
+				if (savedSettings.maxSoundFreq) maxSoundFreq = savedSettings.maxSoundFreq;
+			} catch (e) {
+				console.error('Failed to parse settings from localStorage', e);
+				localStorage.removeItem(SETTINGS_KEY); // Clear corrupted data
+			}
+		}
+	}
 
 	// Animation Controls
 	let animationFrameId: number | null = $state(null);
 	let lastTime = $state(0);
 	let timeAccumulator = $state(0);
-
-	// Sound Controls
-	let hasSound = $state(true);
-	let minSoundFreq = $state(200);
-	let maxSoundFreq = $state(1000);
 
 	const createAlgorithms = (numEle: number): SortingAlgorithm[] => {
 		let list = shuffledArray(numEle);
@@ -93,22 +113,6 @@
 					pause();
 					return;
 				}
-				// step += 1;
-
-				// let finishedCount = 0;
-				// for (const algo of algorithms) {
-				// 	algo.timeTaken += timeAccumulator / stepsToProcess;
-				// 	if (algo.step()) {
-				// 		finishedCount += 1;
-				// 		algo.finished = true;
-				// 	}
-				// }
-
-				// if (finishedCount === algorithms.length) {
-				// 	finished = true;
-				// 	pause();
-				// 	return;
-				// }
 			}
 
 			timeAccumulator %= tickLength;
@@ -225,6 +229,41 @@
 		});
 		init();
 	});
+
+	$effect(() => {
+		const settings = {
+			numberOfElements,
+			tps,
+			hasSound,
+			minSoundFreq,
+			maxSoundFreq
+		};
+
+		console.log(numberOfElements);
+
+		const timeoutId = setTimeout(() => {
+			if (browser) {
+				localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+			}
+		}, 500); // Debounce saves by 500ms
+
+		// This will run before the effect re-runs
+		return () => {
+			clearTimeout(timeoutId);
+		};
+	});
+
+	const onChangeClamped = (event: Event, min: number, max: number) => {
+		let ele = event.target as HTMLInputElement;
+		let value = parseInt(ele.value);
+		if (value < min) {
+			return min;
+		} else if (value > max) {
+			return max;
+		}
+
+		return value;
+	};
 </script>
 
 <div class="container">
@@ -308,31 +347,94 @@
 
 	<!-- Current Instruction Display -->
 	<div class="settings">
-		<h3>Animation</h3>
 		{#if mode !== Mode.BENCHMARKING}
+			<h3>Animation</h3>
 			<div class="setting">
-				<label for="tps">Ticks Per Second: <strong>{tps}</strong></label>
-				<input type="range" bind:value={tps} min="1" max="1000" />
+				<label for="tps"
+					>Ticks Per Second:
+					<input
+						type="number"
+						value={tps}
+						class="setting-input-number"
+						min="1"
+						max="1000"
+						onchange={(event) => (tps = onChangeClamped(event, 1, 1000))}
+					/>
+				</label>
+				<div class="slider-container">
+					<input type="range" bind:value={tps} min="1" max="1000" />
+					<div class="slider-limits">
+						<span>1</span>
+						<span>1000</span>
+					</div>
+				</div>
 			</div>
 			<div class="setting">
-				<label for="numberOfElements">Number of Elements: <strong>{numberOfElements}</strong></label
-				>
-				<input type="range" bind:value={numberOfElements} min="5" max="500" />
+				<label for="numberOfElements"
+					>Number of Elements:
+					<input
+						type="number"
+						value={numberOfElements}
+						min="5"
+						max="1000"
+						onchange={(event) => (numberOfElements = onChangeClamped(event, 5, 1000))}
+						class="setting-input-number"
+					/>
+				</label>
+				<div class="slider-container">
+					<input type="range" bind:value={numberOfElements} min="5" max="1000" />
+					<div class="slider-limits">
+						<span>5</span>
+						<span>1000</span>
+					</div>
+				</div>
 			</div>
 		{/if}
 		<h3>Sound</h3>
 		<div class="setting toggle">
-			<p>Sound:</p>
+			<p>Enabled:</p>
 			<input id="sound" type="checkbox" bind:checked={hasSound} />
 			<label for="sound"></label>
 		</div>
 		<div class="setting">
-			<label for="minSoundFreq">Min. Sound Frequency: <strong>{minSoundFreq}</strong></label>
-			<input type="range" bind:value={minSoundFreq} min="20" max="1000" />
+			<label for="minSoundFreq"
+				>Min. Sound Frequency:
+				<input
+					type="number"
+					value={minSoundFreq}
+					min="20"
+					max="1000"
+					class="setting-input-number"
+					onchange={(event) => (minSoundFreq = onChangeClamped(event, 20, 1000))}
+				/>
+			</label>
+			<div class="slider-container">
+				<input type="range" bind:value={minSoundFreq} min="20" max="1000" />
+				<div class="slider-limits">
+					<span>20</span>
+					<span>1000</span>
+				</div>
+			</div>
 		</div>
 		<div class="setting">
-			<label for="maxSoundFreq">Max. Sound Frequency: <strong>{maxSoundFreq}</strong></label>
-			<input type="range" bind:value={maxSoundFreq} min="1000" max="20000" />
+			<label for="maxSoundFreq"
+				>Max. Sound Frequency:
+				<input
+					type="number"
+					value={maxSoundFreq}
+					min="1000"
+					max="20000"
+					class="setting-input-number"
+					onchange={(event) => (maxSoundFreq = onChangeClamped(event, 1000, 20000))}
+				/>
+			</label>
+			<div class="slider-container">
+				<input type="range" bind:value={maxSoundFreq} min="1000" max="20000" />
+				<div class="slider-limits">
+					<span>1000</span>
+					<span>20000</span>
+				</div>
+			</div>
 		</div>
 	</div>
 
@@ -459,12 +561,27 @@
 	.setting label {
 		display: flex;
 		justify-content: space-between;
+		align-items: center;
 	}
 
 	label,
 	.setting > p {
 		color: #b0b0b0;
 		font-size: 0.95rem;
+	}
+
+	.slider-container {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+	}
+
+	.slider-limits {
+		display: flex;
+		justify-content: space-between;
+		font-size: 0.8rem;
+		color: #888;
+		margin-top: 4px;
 	}
 
 	input[type='range'] {
@@ -499,7 +616,7 @@
 		width: 3em;
 		height: 1.6em;
 		border-radius: 1em;
-		background: #f3f3f3;
+		background: #50565a;
 		box-shadow: inset 0px 0px 3px 1px rgba(0, 0, 0, 0.3);
 		cursor: pointer;
 		-webkit-transition: background 0.1s ease-in-out;
@@ -511,7 +628,7 @@
 		width: 1.2em;
 		height: 1.2em;
 		border-radius: 1em;
-		background: #50565a;
+		background: #fff;
 		box-shadow: 2px 0px 5px rgba(0, 0, 0, 0.2);
 		position: absolute;
 		left: 0.2em;
@@ -524,6 +641,25 @@
 	}
 	.toggle input[type='checkbox']:checked + label:before {
 		box-shadow: -2px 0px 5px rgba(0, 0, 0, 0.2);
+		background: #50565a;
 		left: 1.6em;
+	}
+
+	.setting-input-number {
+		background-color: #222;
+		color: #f0f0f0;
+		border: 1px solid #555;
+		border-radius: 4px;
+		padding: 2px 6px;
+		width: 70px;
+		text-align: center;
+		font-weight: 500;
+	}
+
+	/* Hide the number input spinners for a cleaner look */
+	.setting-input-number::-webkit-outer-spin-button,
+	.setting-input-number::-webkit-inner-spin-button {
+		-webkit-appearance: none;
+		margin: 0;
 	}
 </style>
