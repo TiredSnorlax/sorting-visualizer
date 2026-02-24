@@ -1,5 +1,5 @@
 # View this project
-View the project [here](sorting-visualizer-beta-dun.vercel.app)
+View the project [here](https://sorting-visualizer-beta-dun.vercel.app)
 
 ## Creating a project
 
